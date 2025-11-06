@@ -17,6 +17,10 @@ db.Students.updateOne(
 db.Students.deleteOne({name: "Bob"})
 // 4. Display all records
 db.Students.find().pretty()
+
+
+
+
 Using Python (PyMongo):
 from pymongo import MongoClient
 client = MongoClient('mongodb://localhost:27017/')
@@ -38,14 +42,40 @@ collection.delete_one({"name": "Bob"})
 # 4. Display all records
 for student in collection.find():
  print(student)
+
+
+
+
+
 Slip 2 - Querying JSON Data
+
+nano products.json
+Paste this inside (these are your product records):
+
+json
+Copy code
+[
+  {"name": "Smartphone X", "category": "Electronics", "price": 25999},
+  {"name": "Laptop Air", "category": "Electronics", "price": 75999},
+  {"name": "Office Chair", "category": "Furniture", "price": 8999},
+  {"name": "Microwave 20L", "category": "Home Appliance", "price": 6499},
+  {"name": "Headphones Pro", "category": "Electronics", "price": 12999},
+  {"name": "Notebook", "category": "Stationery", "price": 99}
+]
 Using Mongo Shell:
+sudo service mongod start
+mongosh
 // Load JSON file (run from command line first)
 // mongoimport --db product_db --collection products --file products.json
 // 1. Display electronics products
 db.products.find({category: "Electronics"})
 // 2. Count items priced above ₹10,000
 db.products.countDocuments({price: {$gt: 10000}})
+
+
+
+
+
 Using Python:
 import json
 from pymongo import MongoClient
@@ -63,7 +93,28 @@ for product in electronics:
 # 2. Count expensive items
 count = collection.count_documents({"price": {"$gt": 10000}})
 print(f"Items above ₹10,000: {count}")
+
+
+
+
+
 Slip 3 - Aggregation Pipeline
+🔹 Step 2 — Create a new database and collection
+
+Inside mongosh, type:
+
+use company_db
+
+
+Now insert some sample employee data:
+
+db.employees.insertMany([
+  {name: "John", department: "IT", salary: 60000},
+  {name: "Alice", department: "HR", salary: 45000},
+  {name: "Bob", department: "Finance", salary: 75000},
+  {name: "Carol", department: "IT", salary: 80000},
+  {name: "David", department: "Finance", salary: 70000}
+])
 Using Mongo Shell:
 db.employees.aggregate([
  {
@@ -76,6 +127,11 @@ db.employees.aggregate([
  $sort: {averageSalary: -1}
  }
 ])
+
+
+
+
+
 Using Python:
 pipeline = [
  {"$group": {"_id": "$department", "averageSalary": {"$avg": "$salary"}}},
@@ -85,6 +141,11 @@ results = collection.aggregate(pipeline)
 for result in results:
  print(f"Department: {result['_id']}, Avg Salary: {result['averageSalary']
 :.2f}")
+
+
+
+
+
 Slip 4 - PyMongo Operations
 from pymongo import MongoClient
 # 1. Connect to MongoDB
@@ -112,6 +173,11 @@ employees.update_one(
 print("\nAll employees:")
 for emp in employees.find():
  print(emp)
+
+
+
+
+
 Slip 5 - Hive Basic Querying
 -- Create table
 CREATE TABLE movies (
@@ -136,6 +202,12 @@ FROM movies
 GROUP BY release_year
 ORDER BY release_year DESC
 LIMIT 5;
+
+
+
+
+
+
 Slip 6 - Hive Sorting and Aggregation
 -- Create sales table
 CREATE TABLE sales_data (
@@ -154,6 +226,10 @@ SELECT region, SUM(amount) as total_sales
 FROM sales_data
 GROUP BY region
 ORDER BY total_sales DESC;
+
+
+
+
 Slip 7 - Hive Joins and Filtering
 -- Create tables
 CREATE TABLE customers (
@@ -172,15 +248,110 @@ FROM customers c
 JOIN orders o ON c.cust_id = o.cust_id
 GROUP BY c.name
 ORDER BY total_amount DESC;
-Slip 8 - Hive UDFs
--- Create UDF (Java implementation needed first)
--- Compile and add JAR to Hive
-ADD JAR /path/to/uppercase-udf.jar;
--- Create temporary function
+
+
+
+
+Slip 8 — Hive UDF (uppercase) via Hive CLI
+0) Prep (one-time)
+
+Open terminal:
+
+java -version        # need Java 8/11+
+hadoop version       # just to get classpath
+hive -version
+
+1) Make a working folder + Java source
+mkdir -p ~/hive_slip8/src/com/example && cd ~/hive_slip8
+cat > src/com/example/UpperCaseUDF.java << 'EOF'
+package com.example;
+
+import org.apache.hadoop.io.Text;
+import org.apache.hadoop.hive.ql.exec.UDF;
+
+public class UpperCaseUDF extends UDF {
+    // Hive calls evaluate(...) for each row
+    public Text evaluate(Text input) {
+        if (input == null) return null;
+        return new Text(input.toString().toUpperCase());
+    }
+}
+EOF
+
+2) Find Hive’s exec JAR (needed to compile)
+
+Try these (one of them will show a path):
+
+ls /usr/lib/hive/lib/hive-exec*.jar 2>/dev/null
+ls /opt/hive/lib/hive-exec*.jar 2>/dev/null
+sudo find / -name "hive-exec*jar" 2>/dev/null | head -n 1
+
+
+Export it:
+
+export HIVE_EXEC_JAR=/path/to/hive-exec-<version>.jar   # paste the path you found
+
+3) Compile and jar (uses Hadoop classpath too)
+mkdir -p build
+javac -cp "$HIVE_EXEC_JAR:$(hadoop classpath)" -d build src/com/example/UpperCaseUDF.java
+jar cf uppercase-udf.jar -C build .
+
+
+You should now have uppercase-udf.jar in ~/hive_slip8.
+
+4) Ensure we have a movies table (from Slip 5)
+
+If you already did Slip 5, skip to Step 5. Otherwise:
+
+mkdir -p ~/hive_slip8/data && cd ~/hive_slip8
+cat > data/movies.csv << 'EOF'
+Inception,Movie,2010,USA
+Sacred Games,TV Show,2018,India
+Parasite,Movie,2019,South Korea
+RRR,Movie,2022,India
+Dark,TV Show,2017,Germany
+EOF
+
+hive <<'SQL'
+CREATE DATABASE IF NOT EXISTS demo_db;
+USE demo_db;
+
+DROP TABLE IF EXISTS movies;
+CREATE TABLE movies (
+  title STRING,
+  type STRING,
+  release_year INT,
+  country STRING
+)
+ROW FORMAT DELIMITED
+FIELDS TERMINATED BY ','
+STORED AS TEXTFILE;
+
+LOAD DATA LOCAL INPATH '${env:PWD}/data/movies.csv' INTO TABLE movies;
+SQL
+
+5) Use the UDF in Hive CLI
+hive
+
+
+Inside the Hive prompt, run:
+
+USE demo_db;
+
+-- 1) Load your UDF jar
+ADD JAR /home/$USER/hive_slip8/uppercase-udf.jar;
+
+-- 2) Register a temporary function name
 CREATE TEMPORARY FUNCTION uppercase AS 'com.example.UpperCaseUDF';
--- Apply UDF on movies table
-SELECT uppercase(title) as upper_title, type, release_year
-FROM movies;
+
+-- 3) Apply the UDF
+SELECT uppercase(title) AS upper_title, type, release_year
+FROM movies
+ORDER BY release_year DESC;
+
+
+
+
 Slip 9 - Pig Basic Operations
 -- Load student data
 students = LOAD 'students.txt' USING PigStorage(',')
@@ -192,6 +363,10 @@ result = FOREACH good_students GENERATE name, marks;
 -- Store or display results
 STORE result INTO 'output';
 DUMP result;
+
+
+
+
 Slip 10 - Pig Grouping and Aggregation
 -- Load sales data
 sales = LOAD 'sales_data.txt' USING PigStorage('\t')
@@ -202,6 +377,10 @@ avg_sales = FOREACH grouped_sales
  GENERATE group as category, AVG(sales.amount) as avg_amount;
 -- Display results
 DUMP avg_sales;
+
+
+
+
 Slip 11 - Pig Join Operation
 -- Load datasets
 employees = LOAD 'employee_details.txt' USING PigStorage(',')
@@ -215,6 +394,10 @@ result = FOREACH joined_data GENERATE employees::name, departments::dept_name
 ;
 -- Display results
 DUMP result;
+
+
+
+
 Slip 12 - Pig Sorting and Filtering
 -- Load movie dataset
 movies = LOAD 'movies.txt' USING PigStorage(',')
